@@ -92,8 +92,10 @@ def locomo_counts(path):
     print("per-conversation H2:", per_conv_h2)
     print("spans (days):", summary(spans))
     print("drafting turns (sessions 2 onwards):", drafting_turns)
+    ctx_sorted = sorted(session_ctx_tokens)
+    p95 = ctx_sorted[int(0.95 * len(ctx_sorted))]
     print("current-session context tokens at drafting turns:", summary(session_ctx_tokens),
-          f"mean {st.mean(session_ctx_tokens):.0f}")
+          f"mean {st.mean(session_ctx_tokens):.0f}, 95th percentile {p95:.0f}")
 
 
 def longmemeval_counts(path):
@@ -102,6 +104,7 @@ def longmemeval_counts(path):
     print("\n=== LongMemEval_S (cleaned) ===")
     fmt = "%Y/%m/%d (%a) %H:%M"
     subsets = {"update": [], "stable": [], "control": []}
+    ctx_tokens = []
     for x in lme:
         if x["question_id"].endswith("_abs"):
             continue
@@ -115,14 +118,28 @@ def longmemeval_counts(path):
         sessions_by_date = [x["haystack_sessions"][i] for i in order]
         drafting = sum(len(s) for s in sessions_by_date[1:])
         if qt == "knowledge-update":
-            subsets["update"].append(drafting)
+            name = "update"
         elif qt in ("single-session-user", "single-session-assistant"):
             if all(p < n / 2 for p in pos):
-                subsets["stable"].append(drafting)
+                name = "stable"
             elif all(p >= n / 2 for p in pos):
-                subsets["control"].append(drafting)
+                name = "control"
+            else:
+                continue
+        else:
+            continue
+        subsets[name].append(drafting)
+        for s in sessions_by_date[1:]:
+            running = 0
+            for t in s:
+                ctx_tokens.append(running / CHARS_PER_TOKEN)
+                running += len(t["role"]) + len(t["content"]) + 2
     for name, xs in subsets.items():
         print(f"{name}: {len(xs)} questions, {sum(xs)} drafting turns")
+    ctx_sorted = sorted(ctx_tokens)
+    p95 = ctx_sorted[int(0.95 * len(ctx_sorted))]
+    print("current-session context tokens at drafting turns:", summary(ctx_tokens),
+          f"mean {st.mean(ctx_tokens):.0f}, 95th percentile {p95:.0f}")
 
 
 if __name__ == "__main__":

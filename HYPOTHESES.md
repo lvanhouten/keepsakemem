@@ -55,9 +55,9 @@ There are four confirmatory tests, taken in a fixed order: P1 and P2 address the
 
 The smallest effect of interest is 2 percentage points of accuracy. Each confirmatory test has one of four outcomes:
 
-- **Supported:** the interval lies entirely above zero and reaches at least +2 points.
-- **Supported, smaller than the smallest effect of interest:** the interval lies entirely above zero and entirely below +2 points.
-- **Falsified:** the interval lies entirely below +2 points and does not lie entirely above zero.
+- **Supported:** the lower bound is above zero and the upper bound is at least +2 points.
+- **Supported, smaller than the smallest effect of interest:** the lower bound is above zero and the upper bound is below +2 points.
+- **Falsified:** the upper bound is below +2 points and the lower bound is not above zero.
 - **Inconclusive:** anything else.
 
 ### P1: Use-gated decay beats flat retrieval
@@ -186,16 +186,16 @@ Everything outside the confirmatory tests is labelled exploratory and reported w
 
 ### Compute and descoping
 
-Estimated from `scripts/precommit_counts.py`, with replays shared across runs. Token figures are characters / 4 estimates, and the LongMemEval prompt size is a rough estimate. Calls per second, peak VRAM and the GPU-day ceiling: [fill in from the smoke test before committing].
+Estimated from `scripts/precommit_counts.py`, with replays shared across runs. Token figures are characters / 4 estimates. Draft prompts grow through each session, because they include the session so far: at LoCoMo drafting turns that context averages 409 tokens (95th percentile 919, maximum 1,451), and at LongMemEval drafting turns 1,225 tokens (95th percentile 3,248, maximum 19,142). Calls per second, peak VRAM and the GPU-day ceiling: [fill in from the smoke test before committing].
 
 | Stage | Chat-model calls | Prompt tokens per call | Output tokens per call |
 |---|---|---|---|
-| LoCoMo replay drafts, conditions 4 and 5, 25 grid points (5,658 drafting turns) | 283,000 | about 2,100 | up to about 160 |
-| LoCoMo replay drafts at the 500 and 3,000 token budgets, conditions 4 and 5 plus condition 4 at 3b's selections | up to 102,000 | about 2,100 | up to about 160 |
+| LoCoMo replay drafts, conditions 4 and 5, 25 grid points (5,658 drafting turns) | 283,000 | about 2,150 on average, up to about 3,200 | up to about 160 |
+| LoCoMo replay drafts at the 500 and 3,000 token budgets, conditions 4 and 5 plus condition 4 at 3b's selections | up to 102,000 | about 1,650 or 3,650 on average | up to about 160 |
 | LoCoMo answers for tuning and held-out evaluation | 196,000 | about 1,750 | about 40 |
-| LoCoMo answers at the 500 and 3,000 token budgets | up to 49,000 | about 1,750 | about 40 |
-| LongMemEval replay drafts, conditions 4 and 5 plus condition 4 at 3b's point (93,345 drafting turns per pass) | up to 280,000 | about 3,000 | up to about 160 |
-| Total | about 910,000 | about 2.1 billion in all | about 0.1 billion in all |
+| LoCoMo answers at the 500 and 3,000 token budgets | up to 49,000 | about 750 or 3,250 | about 40 |
+| LongMemEval replay drafts, conditions 4 and 5 plus condition 4 at 3b's point (93,345 drafting turns per pass) | up to 280,000 | about 3,000 on average, 95th percentile about 5,000, up to about 21,000 | up to about 160 |
+| Total | about 910,000 | about 2.2 billion in all | about 0.1 billion in all |
 
 Judge requests number up to about 250,000 before deduplication, under $200 at batch pricing.
 
@@ -220,9 +220,10 @@ Report every planned result, including those that contradict these hypotheses.
 
 Pre-commit checks, to finish before committing as final:
 
-1. Run a throughput and memory smoke test, using only development data or synthetic prompts: the exact quantised checkpoint; the real replay shape (about 2,100-token prompts with draft-then-cite JSON and the caps above); and a full-context prompt the size of the largest LoCoMo conversation plus 15%. Record the quantisation format, calls per second and peak VRAM.
-2. In the same smoke test, replay one development history twice and report answer-level agreement. If it is at least 99%, replays are shared across runs as planned; otherwise each run replays separately, which roughly triples replay cost.
-3. Set the GPU-day ceiling, project the compute table against it, and descope before committing, not after.
+1. **Smoke test.** Using only development data or synthetic prompts, with the exact quantised checkpoint: replay one whole development history in the real replay shape (draft-then-cite JSON with the caps above), recording the actual prompt size at every step; then run the largest prompts the plan contains, a full-context prompt the size of the largest LoCoMo conversation plus 15% and a LongMemEval draft prompt of about 21,000 tokens. Record the quantisation format, calls per second and peak VRAM.
+2. **Determinism.** Replay the same development history a second time. Compare the citation sequence step by step and the final snapshot's stabilities. If the citations match on at least 99% of steps and at least 99% of memories end with the same S, replays are shared across runs as planned; otherwise each run replays separately, which roughly triples replay cost.
+3. **Citation pilot.** From the same replay, report the share of drafting steps with at least one citation, the share with at least one citation that has non-zero gain, and the share that hit the 5-citation cap. If fewer than 20% of steps have a non-zero-gain citation, or more than half hit the cap, revise the drafting prompt using development data only and repeat the pilot. Rare citations would leave P2, H1 and H2 not diagnostic. Development histories are user-assistant chats, not conversations between two people like LoCoMo's, so the pilot is a floor check, not a forecast of LoCoMo citation rates.
+4. **Ceiling.** Set the GPU-day ceiling, project the compute table against it, and descope before committing, not after.
 
 ## Change log
 
@@ -232,3 +233,4 @@ Pre-commit checks, to finish before committing as final:
 - 2026-11-30: revised after an independent review, still before committing. Added P1 (condition 4 versus Flat) and P2 (condition 4 versus Recency) as confirmatory tests of the research question. Added condition 3b, a dose-matched random-gated control, and retargeted H1 to condition 4 versus 3b. Replaced the two-way decision rules with supported, falsified and inconclusive outcomes using a smallest effect of interest of 2 points, and dropped H4's lower bound. Switched LoCoMo intervals to a two-stage conversation-then-question bootstrap at 99.17% (six tests), and defined a run as the full pipeline including tuning. Widened the grid to five values of S0 and w with an edge flag, and simplified the LongMemEval parameter rule. Widened H3's stable subset to two single-session types with a late-evidence control and a fallback to exploratory below 50 questions. Added manipulation checks with an interpretability rule, an H4 placebo ablation and pooled precision, judge validation with a kappa threshold, answer-key isolation for LongMemEval's `has_answer` and LoCoMo's summary fields, development-data rules, the memory text format, chronological prompt order, skip-and-continue budget filling, the LongMemEval clock and replay scope, renamed condition 6 a reference, and added pre-commit checks for data counts and throughput.
 - 2026-11-30: filled in the pre-commit data counts, still before committing. Recorded both data files' sources and hashes, the LoCoMo category mapping and counts, the H2 subset size and the missing-evidence count. The H3 stable subset has 49 questions, so H3 became exploratory under its own rule, leaving five confirmatory tests at 99% intervals; the counts also showed that H3's subsets differ in evidence age. Ranked LongMemEval halves by session date after finding 211 histories out of date order, replayed sessions in date order, clamped t at zero for evidence dated after the question, listed the LoCoMo turn fields that are never loaded, and added the compute estimate. Moved LongMemEval to the front of the descoping order, since it now serves only an exploratory result.
 - 2026-11-30: revised after a second independent review, still before committing. Made H4 descriptive (single-ablation precision, all-cited and placebo flip rates), because no ablation threshold separates over-claiming from redundant citations. Replaced Bonferroni over five tests with a fixed sequence (P1, P2, H1, H2) at 95%, decided by a t interval with 9 degrees of freedom over per-conversation differences, after a power simulation (`scripts/power_sim.py`) showed 99% intervals could not resolve effects near 2 points; the two-stage bootstrap became descriptive. Added a fourth outcome for intervals above zero but below 2 points. Changed replay to retrieve only from earlier sessions, with the current session as working context, so every citation can reinforce; matched condition 3b to condition 4's effective reinforcements; capped citations at 5 and drafts at 600 characters with a parse-failure rule. Defined H2 as condition 5 at condition 4's selected grid point. Made the three runs differ by fold-assignment seed with replays shared across them, subject to a determinism check. Consolidated the interpretability rules into a table, applied per conversation, adding a Flat-overlap rule for P1, a dose check for H1 and a 4-versus-5 overlap check for H2. Distinguished the inert grid corner from the edge flag. Added judge-validation outcomes for a revision and for a second failure, scoped the isolation test, stated the evidence normalisation and session rules, moved all counts into `scripts/precommit_counts.py` (H2 subset now 467), corrected the span and category figures, renamed the power-law exponent k to avoid a clash, stated that reinforcement results are conditional on a = 4, and rebuilt the compute table with token columns, the 3b yoke replays and a GPU-day ceiling to set.
+- 2026-11-30: still before committing. Stated the outcome rules by interval bound. Added a citation pilot to the pre-commit checks, so rare earlier-session citations are caught before committing. Changed the determinism check to compare citation sequences and snapshot stabilities, which is what sharing replays depends on. Measured how draft prompts grow with the session so far and updated the compute table, and added the largest LongMemEval draft prompt to the smoke test.
