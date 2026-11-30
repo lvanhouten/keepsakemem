@@ -221,3 +221,8 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+
+# Downloaded benchmark data, model weights and run outputs
+/data/
+/models/
+/runs/
